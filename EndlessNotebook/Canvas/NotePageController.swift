@@ -88,6 +88,7 @@ final class NotePageController: NSObject, ObservableObject {
         canvasView.overrideUserInterfaceStyle = .light
         canvasView.alwaysBounceVertical = true
         canvasView.showsHorizontalScrollIndicator = false
+        canvasView.keyboardDismissMode = .interactive
 
         canvasView.onLayout = { [weak self] in
             self?.canvasDidLayout()
@@ -99,6 +100,8 @@ final class NotePageController: NSObject, ObservableObject {
         canvasView.addGestureRecognizer(textTap)
         canvasView.addGestureRecognizer(photoDrag)
 
+        // The page is always white paper, so show the colour swatches as they look on it.
+        toolPicker.colorUserInterfaceStyle = .light
         toolPicker.addObserver(canvasView)
         toolPicker.addObserver(self)
         applyTool()
@@ -275,6 +278,7 @@ final class NotePageController: NSObject, ObservableObject {
         let view = TextBlockView(blockID: block.id)
         view.text = block.text
         view.delegate = self
+        view.inputAccessoryView = makeKeyboardToolbar()
         canvasView.textLayer.addSubview(view)
         textViews[block.id] = view
         if let index = note.textBlocks.firstIndex(where: { $0.id == block.id }) {
@@ -298,6 +302,19 @@ final class NotePageController: NSObject, ObservableObject {
             height: height
         )
         note.textBlocks[index].frame.height = Double(height / scale)
+    }
+
+    /// A bar above the keyboard with a Done button, since the iPhone keyboard has no dismiss key.
+    private func makeKeyboardToolbar() -> UIToolbar {
+        let toolbar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+        toolbar.items = [
+            UIBarButtonItem(systemItem: .flexibleSpace),
+            UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in
+                self?.canvasView.endEditing(true)
+            })
+        ]
+        toolbar.sizeToFit()
+        return toolbar
     }
 
     private func removeTextBlock(id: UUID) {
