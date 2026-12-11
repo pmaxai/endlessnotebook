@@ -23,18 +23,19 @@ Requires Xcode 26 or later.
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
 | `CI` | every pull request | Generates the project, builds, runs unit tests on an iPhone simulator |
-| `TestFlight` | every push to `main` | Signs the Release build with fastlane and uploads it to TestFlight |
+| `TestFlight` | every push to `main` | Archives the Release build, signs it with Apple's cloud-managed distribution certificate and uploads it to TestFlight |
+| `TestFlight` | push to `signing-check/**` | Same signing, but only verifies the signed app; nothing is uploaded |
+
+Signing needs no certificate files: `scripts/release.sh` builds the archive unsigned, and `xcodebuild -exportArchive` signs it in Apple's cloud using an App Store Connect API key with the **Admin** role. Xcode picks the next free build number.
 
 The TestFlight workflow needs these repository secrets and skips itself until they exist:
 
 | Secret | Contents |
 | --- | --- |
 | `APPLE_TEAM_ID` | Apple Developer Team ID |
-| `ASC_KEY_ID` | App Store Connect API key ID (Admin or App Manager role) |
+| `ASC_KEY_ID` | App Store Connect API key ID (Admin role) |
 | `ASC_ISSUER_ID` | App Store Connect API issuer ID |
 | `ASC_KEY_P8` | Contents of the `.p8` API key file |
-| `DIST_CERT_P12_BASE64` | Apple Distribution certificate with private key, `.p12`, base64-encoded |
-| `DIST_CERT_PASSWORD` | Password of that `.p12` |
 
 ## Project layout
 
@@ -42,7 +43,6 @@ The TestFlight workflow needs these repository secrets and skips itself until th
 project.yml              XcodeGen project definition
 EndlessNotebook/         App source
 EndlessNotebookTests/    Unit tests
-fastlane/                Signing and TestFlight upload
-scripts/                 CI helpers and the icon generator
+scripts/                 Release signing and upload, CI helpers, icon generator
 .github/workflows/       CI and TestFlight workflows
 ```
