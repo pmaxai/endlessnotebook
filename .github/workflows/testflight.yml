@@ -1,12 +1,16 @@
 name: TestFlight
 
+# main: sign with Apple's cloud-managed certificate and upload to TestFlight.
+# signing-check/**: sign the same way, but only check the result; nothing is uploaded.
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - "signing-check/**"
   workflow_dispatch:
 
 concurrency:
-  group: testflight
+  group: testflight-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -14,7 +18,7 @@ permissions:
 
 jobs:
   check-secrets:
-    name: Check signing secrets
+    name: Check App Store Connect key
     runs-on: ubuntu-latest
     outputs:
       ready: ${{ steps.check.outputs.ready }}
@@ -25,11 +29,9 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-          DIST_CERT_P12_BASE64: ${{ secrets.DIST_CERT_P12_BASE64 }}
-          DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
         run: |
           missing=""
-          for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 DIST_CERT_P12_BASE64 DIST_CERT_PASSWORD; do
+          for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
           if [ -n "$missing" ]; then
@@ -39,8 +41,23 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
-  upload:
-    name: Build and upload to TestFlight
+      - uses: actions/checkout@v5
+        if: steps.check.outputs.ready == 'true'
+
+      - name: Check the App Store Connect key
+        if: steps.check.outputs.ready == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyjwt cryptography
+          "$RUNNER_TEMP/venv/bin/python" scripts/asc_preflight.py
+
+  release:
+    name: ${{ github.ref == 'refs/heads/main' && 'Build and upload to TestFlight' || 'Build and check signing' }}
     needs: check-secrets
     if: needs.check-secrets.outputs.ready == 'true'
     runs-on: macos-26
@@ -51,36 +68,17 @@ jobs:
       - name: Show toolchain
         run: xcodebuild -version
 
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: "3.3"
-
       - name: Install tools
-        run: |
-          brew install xcodegen
-          gem install fastlane --no-document
+        run: brew install xcodegen xcbeautify
 
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Decode distribution certificate
-        env:
-          DIST_CERT_P12_BASE64: ${{ secrets.DIST_CERT_P12_BASE64 }}
-        run: |
-          printf '%s' "$DIST_CERT_P12_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/dist.p12"
-          test -s "$RUNNER_TEMP/dist.p12"
-
-      - name: Build, sign and upload
+      - name: Build, sign and ${{ github.ref == 'refs/heads/main' && 'upload' || 'check' }}
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-          DIST_CERT_PATH: ${{ runner.temp }}/dist.p12
-          DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
-          CHANGELOG: ${{ github.event.head_commit.message }}
-        run: fastlane ios beta
-
-      - name: Remove certificate file
-        if: always()
-        run: rm -f "$RUNNER_TEMP/dist.p12"
+          DESTINATION: ${{ github.ref == 'refs/heads/main' && 'upload' || 'export' }}
+        run: scripts/release.sh
