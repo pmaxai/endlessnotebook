@@ -87,6 +87,34 @@ print("\n== Authentication and app record")
 status, body = get("/v1/apps", {"filter[bundleId]": BUNDLE_ID, "fields[apps]": "name,bundleId,sku"})
 print(f"GET /v1/apps -> HTTP {status}")
 if status == 401:
+    # Tell the usual mix-ups apart: an Individual key, or Team ID and Key ID swapped.
+    def probe(claims, kid):
+        global token
+        saved = token
+        now = int(time.time())
+        token = jwt.encode(
+            {**claims, "iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"},
+            p8,
+            algorithm="ES256",
+            headers={"kid": kid, "typ": "JWT"},
+        )
+        result = get("/v1/apps", {"limit": "1"})[0]
+        token = saved
+        return result
+
+    individual = probe({"sub": "user"}, key_id)
+    swapped = probe({"iss": issuer_id}, team_id)
+    print(f"Probe as Individual key -> HTTP {individual}; probe with Team ID and Key ID swapped -> HTTP {swapped}")
+    if individual == 200:
+        error(
+            "Individual key",
+            "ASC_KEY_P8 is an Individual API key. Xcode signing needs a Team key: App Store Connect > Users and "
+            "Access > Integrations > App Store Connect API > Team Keys, role Admin. Replace ASC_KEY_ID and ASC_KEY_P8.",
+        )
+        sys.exit(1)
+    if swapped == 200:
+        error("Secrets swapped", "APPLE_TEAM_ID and ASC_KEY_ID hold each other's value. Swap the two secrets.")
+        sys.exit(1)
     error(
         "API key rejected",
         "App Store Connect rejected the key (401). Check that ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 "
