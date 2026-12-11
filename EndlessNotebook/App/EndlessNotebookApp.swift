@@ -2,24 +2,23 @@ import SwiftUI
 
 @main
 struct EndlessNotebookApp: App {
+    @StateObject private var store = NotebookStore.makeDefault()
+
     var body: some Scene {
         WindowGroup {
-            PlaceholderView()
+            RootView()
+                .environmentObject(store)
         }
     }
 }
 
-/// Temporary first screen until the endless page lands.
-struct PlaceholderView: View {
+struct RootView: View {
+    @EnvironmentObject private var store: NotebookStore
+
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "infinity")
-                .font(.system(size: 48, weight: .semibold))
-            Text("Endless Notebook")
-                .font(.title2.weight(.semibold))
-            Text("The endless page is on its way.")
-                .foregroundStyle(.secondary)
+        NavigationStack {
+            NotePageScreen(noteID: store.currentNoteID, store: store)
+                .id(store.currentNoteID)
         }
-        .padding()
     }
 }
